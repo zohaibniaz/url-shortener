@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>snip — url shortener</title>
+<style>
+  :root {
+    --bg: #0d1210;
+    --panel: #141a17;
+    --line: #223028;
+    --text: #e8f0ea;
+    --muted: #7d9285;
+    --accent: #5eeba0;
+    --accent-dim: #2a4a3a;
+    --mono: 'JetBrains Mono', 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 40px 40px;
+    background-position: center;
+  }
+  .card {
+    width: 100%;
+    max-width: 620px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 32px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+  }
+  .eyebrow {
+    color: var(--accent);
+    font-size: 12px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    margin: 0 0 4px;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 26px;
+    letter-spacing: -0.02em;
+  }
+  p.sub {
+    color: var(--muted);
+    margin: 0 0 28px;
+    font-size: 13px;
+  }
+  form { display: flex; flex-direction: column; gap: 12px; }
+  .row { display: flex; gap: 8px; }
+  input {
+    flex: 1;
+    background: #0f1512;
+    border: 1px solid var(--line);
+    color: var(--text);
+    padding: 12px 14px;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 14px;
+    outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  input#customCode { max-width: 160px; }
+  button {
+    background: var(--accent);
+    color: #08110c;
+    border: none;
+    padding: 12px 20px;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    text-transform: uppercase;
+  }
+  button:hover { filter: brightness(1.08); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .result {
+    margin-top: 20px;
+    padding: 16px;
+    border: 1px dashed var(--accent-dim);
+    border-radius: 3px;
+    display: none;
+  }
+  .result.show { display: block; }
+  .result .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 6px; }
+  .result .link-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .result a { color: var(--accent); word-break: break-all; text-decoration: none; font-size: 15px; }
+  .result a:hover { text-decoration: underline; }
+  .copy-btn { background: transparent; border: 1px solid var(--accent-dim); color: var(--accent); padding: 6px 10px; font-size: 11px; }
+
+  .error { color: #ff8a8a; font-size: 13px; margin-top: 10px; display: none; }
+  .error.show { display: block; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 28px; font-size: 12px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; font-size: 10px; }
+  td a { color: var(--text); text-decoration: none; }
+  td.orig { color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clicks { color: var(--accent); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <p class="eyebrow">// link/service</p>
+    <h1>snip</h1>
+    <p class="sub">paste a long URL, get a short ticket back.</p>
+
+    <form id="shortenForm">
+      <div class="row">
+        <input type="url" id="longUrl" placeholder="https://example.com/very/long/path" required />
+      </div>
+      <div class="row">
+        <input type="text" id="customCode" placeholder="custom code (optional)" />
+        <button type="submit" id="submitBtn">Shorten</button>
+      </div>
+    </form>
+
+    <div class="error" id="errorBox"></div>
+
+    <div class="result" id="resultBox">
+      <div class="label">your short url</div>
+      <div class="link-row">
+        <a id="resultLink" href="#" target="_blank" rel="noopener"></a>
+        <button class="copy-btn" id="copyBtn">Copy</button>
+      </div>
+    </div>
+
+    <table id="urlTable" style="display:none">
+      <thead>
+        <tr><th>code</th><th>original</th><th>clicks</th></tr>
+      </thead>
+      <tbody id="urlTableBody"></tbody>
+    </table>
+  </div>
+
+<script>
+  const form = document.getElementById('shortenForm');
+  const longUrlInput = document.getElementById('longUrl');
+  const customCodeInput = document.getElementById('customCode');
+  const submitBtn = document.getElementById('submitBtn');
+  const resultBox = document.getElementById('resultBox');
+  const resultLink = document.getElementById('resultLink');
+  const errorBox = document.getElementById('errorBox');
+  const copyBtn = document.getElementById('copyBtn');
+  const urlTable = document.getElementById('urlTable');
+  const urlTableBody = document.getElementById('urlTableBody');
+
+  async function loadHistory() {
+    try {
+      const res = await fetch('/api/urls');
+      const rows = await res.json();
+      if (!rows.length) return;
+      urlTable.style.display = 'table';
+      urlTableBody.innerHTML = rows.map(r => `
+        <tr>
+          <td><a href="/${r.short_code}" target="_blank">${r.short_code}</a></td>
+          <td class="orig" title="${r.original_url}">${r.original_url}</td>
+          <td class="clicks">${r.clicks}</td>
+        </tr>
+      `).join('');
+    } catch (e) { /* silent */ }
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errorBox.classList.remove('show');
+    resultBox.classList.remove('show');
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Shortening...';
+
+    try {
+      const res = await fetch('/api/shorten', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: longUrlInput.value.trim(),
+          customCode: customCodeInput.value.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        errorBox.textContent = data.error || 'Something went wrong';
+        errorBox.classList.add('show');
+      } else {
+        resultLink.href = data.shortUrl;
+        resultLink.textContent = data.shortUrl;
+        resultBox.classList.add('show');
+        form.reset();
+        loadHistory();
+      }
+    } catch (err) {
+      errorBox.textContent = 'Could not reach the server';
+      errorBox.classList.add('show');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Shorten';
+    }
+  });
+
+  copyBtn.addEventListener('click', () => {
+    navigator.clipboard.writeText(resultLink.href);
+    copyBtn.textContent = 'Copied!';
+    setTimeout(() => (copyBtn.textContent = 'Copy'), 1500);
+  });
+
+  loadHistory();
+</script>
+</body>
+</html>
